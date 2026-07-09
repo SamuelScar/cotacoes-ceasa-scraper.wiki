@@ -7,7 +7,7 @@
 
 O container usa Python 3.12 e instala as dependencias declaradas em
 `pyproject.toml`.
-Ele tambem instala `xz` e `pigz`, usados pelo script de pacote executado dentro do container para compactar e descompactar os artefatos de dados. Os novos pacotes usam `.xz`; `.gz` fica suportado para restaurar artefatos legados.
+Ele tambem instala `xz` e `pigz`, usados pelo script de pacote executado dentro do container para compactar e descompactar os artefatos de dados em `.xz`.
 Os horarios dos relatorios usam o fuso `America/Sao_Paulo`.
 
 ## Preparacao
@@ -24,15 +24,15 @@ em `data/` permanecem na maquina.
 
 O crawler atual roda no GitHub Actions pelo workflow
 `.github/workflows/scraper-release.yml`. Ele cria um `.env` temporario no runner,
-restaura o pacote completo pelo OneDrive quando configurado, usa o banco da release `latest-data` como fallback, executa o servico `tudo` e tenta salvar os dados gerados antes de encerrar a rodada.
+restaura o pacote completo pelo OneDrive quando configurado, usa o banco da release `latest-data` como fallback e so executa o servico `tudo` quando algum dado anterior foi restaurado.
 
 O GitHub Release publica somente `cotacoes.sqlite.xz`, pronto para consumo. O pacote do OneDrive preserva o backup completo, com raws, cache, relatorios e SQLite.
 
 As variaveis usadas pelo agendamento ficam no environment `Crawler`, em
 **Settings > Environments > Crawler > Environment variables**. O disparo manual
-tambem aceita os mesmos valores como campos opcionais em **Run workflow**.
-Secrets SMTP sao opcionais e ficam em **Environment secrets**, apenas para envio
-de relatorio por e-mail.
+usa os mesmos valores configurados no environment; o workflow atual nao possui
+campos proprios em **Run workflow**. Secrets SMTP sao opcionais e ficam em
+**Environment secrets**, apenas para envio de relatorio por e-mail.
 
 Para manter uma copia no OneDrive fora do GitHub, configure no environment
 `Crawler`:
@@ -124,6 +124,8 @@ registros do SQLite, apenas força nova extracao de texto dos PDFs.
 Com `COTACOES_COMPLEMENT_PROHORT=true`, todo fluxo que salva no SQLite executa
 o complemento PROHORT uma vez ao final. A URL versionada fica em
 `config/prohort.json`, nao no `.env`.
+No workflow do GitHub Actions, defina essa variavel no Environment `Crawler`
+para habilitar o complemento na execucao automatica.
 
 O `.env` e local e nao deve ser versionado. Atualize `.env.example` quando uma
 nova configuracao obrigatoria for adicionada.

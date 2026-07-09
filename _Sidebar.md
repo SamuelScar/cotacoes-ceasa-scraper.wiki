@@ -8,6 +8,7 @@
 - [Ambiente e Configuracao](Ambiente-e-Configuracao)
 - [Fluxo do Crawler](Fluxo-do-Crawler)
 - [Pacotes e Backups](Pacotes-e-Backups)
+- [Publicacao dos Dados](Publicacao-dos-Dados)
 
 ## Dados e fontes
 
@@ -21,4 +22,3 @@
 - [Diagnostico do Crawler](Diagnostico-do-Crawler)
 - [Pendencias e Roadmap](Pendencias-e-Roadmap)
 - [Decisoes Tecnicas](Decisoes-Tecnicas)
-- [Entrega Final](Entrega-Final)

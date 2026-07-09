@@ -27,8 +27,13 @@ operacao do projeto.
 - A execucao continua atual e feita por GitHub Actions, usando
   `.github/workflows/scraper-release.yml`.
 - A release fixa `latest-data` publica apenas `cotacoes.sqlite.xz`; raws, cache e relatorios ficam preservados no pacote completo do OneDrive.
-- Cada rodada restaura `data/`, executa `docker compose run --rm tudo`, compacta
-  a pasta e publica novamente o asset.
+- Cada rodada tenta restaurar o estado anterior antes de executar o scraper. Com
+  OneDrive ativo, restaura o pacote completo; sem OneDrive, restaura somente o
+  banco `cotacoes.sqlite.xz` da release fixa.
+- Se nenhum dado anterior for restaurado, o workflow falha antes de executar o
+  scraper para evitar publicar uma base incompleta.
+- Depois da coleta, o workflow compacta o pacote completo para o OneDrive quando
+  configurado e publica novamente o banco enxuto na release.
 - O SQLite nao entra no pacote publicado no GitHub Release; ele entra no pacote
   completo salvo no OneDrive quando esse backup esta configurado.
 - Quando configurado, o workflow salva uma copia do pacote no OneDrive por

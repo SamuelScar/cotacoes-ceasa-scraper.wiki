@@ -1,104 +1,84 @@
 # Diagnostico do Crawler
 
-Registro criado antes de substituir o pacote `data/` por uma nova copia baixada
-do workflow.
+Use esta pagina para investigar uma rodada do crawler sem depender de um
+snapshot antigo do banco local.
 
-## Estado local observado
+## Onde olhar primeiro
 
-- Banco local: `data/cotacoes.sqlite`
-- Tamanho do banco: `356061184` bytes (`340M` no `ls -lh`)
-- Modificacao do banco no filesystem: `2026-06-10 13:42`
-- Relatorio de coleta mais recente relevante:
-  `data/relatorios/coleta_20260610_151435_605438.md`
-- Relatorios de erro `execucao_20260630_122002_*.md` foram gerados por uma
-  tentativa local de teste com o entrypoint errado da CLI e nao representam
-  rodada real do crawler.
+1. Abra a execucao em **Actions > Atualizar pacote de dados**.
+2. Confira se as etapas `Restaurar pacote atual`, `Executar scraper`,
+   `Compactar banco para GitHub`, `Publicar banco na release fixa` e `Validar
+   salvamento da rodada` foram concluidas.
+3. Baixe ou abra o ultimo relatorio em `data/relatorios/`.
+4. Confira a secao `Salvamento e backups do workflow` adicionada pelo workflow.
 
-## Banco SQLite atual
+## Restauracao
 
-| Tabela | Registros |
-| --- | ---: |
-| estados | 10 |
-| ceasas | 11 |
-| entrepostos | 24 |
-| categorias | 35 |
-| produtos | 1455 |
-| produto_aliases | 1551 |
-| unidades | 11 |
-| apresentacoes_unidade | 596 |
-| coletas | 10459 |
-| cotacoes | 780894 |
+A restauracao pode vir de duas origens:
 
-Periodos observados:
+| Origem | Conteudo restaurado | Uso |
+| --- | --- | --- |
+| OneDrive | pacote completo com raws, cache, relatorios e SQLite | Estado completo para continuar a coleta |
+| GitHub Release | `cotacoes.sqlite.xz` | Fallback enxuto com banco pronto para consumo |
 
-- `coletas.processado_em`: de `2026-06-10T15:22:26` a
-  `2026-06-10T16:40:45`.
-- `cotacoes.data_cotacao`: de `2010-09-01` a `2026-06-09`.
+Se nenhum dado anterior for restaurado, o workflow falha antes de executar o
+scraper. Isso evita publicar uma base incompleta criada do zero por acidente.
 
-Distribuicao por fonte no banco:
+## Sinais principais no relatorio
 
-| Fonte | Coletas | Cotacoes |
-| --- | ---: | ---: |
-| ceagesp-sp | 28 | 2404 |
-| ceasa-ba | 73 | 6598 |
-| ceasa-campinas | 104 | 31783 |
-| ceasa-ce | 27 | 1628 |
-| ceasa-df | 3 | 267 |
-| ceasa-es | 2059 | 216431 |
-| ceasa-go | 200 | 47397 |
-| ceasa-mg | 3 | 755 |
-| ceasa-pe | 7024 | 251496 |
-| ceasa-pr | 596 | 153138 |
-| ceasa-rj | 342 | 68997 |
+Verifique:
 
-## Relatorio principal preservado
+- fontes concluidas, com falha e ignoradas;
+- falhas de download, parser e persistencia separadamente;
+- raws com cotacao e raws sem cotacao;
+- cotacoes rejeitadas por falta de data, falta de preco ou preco negativo;
+- tempo de download, processamento e persistencia;
+- origem restaurada e artefatos salvos fora do runner.
 
-Arquivo: `data/relatorios/coleta_20260610_151435_605438.md`
+## Quando uma rodada merece atencao
 
-Resumo executivo:
+Investigue com prioridade quando ocorrer:
 
-- Inicio: `2026-06-10T15:14:35+00:00`
-- Fim: `2026-06-10T16:42:32+00:00`
-- Duracao: `5277.11 segundos`
-- Status: **Concluida com avisos**
-- Avisos: `7`
-- Erros: `0`
-- Cotacoes processadas: `781066`
-- Registros novos: `780894`
-- Fontes concluidas: `11`
-- Fontes com falha: `0`
-- Fontes ignoradas: `0`
+- nenhuma publicacao em `latest-data`;
+- nenhum backup salvo fora do runner;
+- perda recorrente de uma fonte importante;
+- crescimento inesperado do SQLite;
+- aumento grande de cotacoes rejeitadas;
+- queda relevante no total de cotacoes novas;
+- falha em `Validar salvamento da rodada`.
 
-Resultados por fonte no relatorio:
+## Problemas conhecidos
 
-| Fonte | Cotacoes processadas | Registros novos |
-| --- | ---: | ---: |
-| CEASA-PE | 251496 | 251496 |
-| CEASA-MG | 755 | 755 |
-| CEASA-PR | 153301 | 153138 |
-| CEASA Campinas | 31783 | 31783 |
-| CEASA-GO | 47399 | 47397 |
-| CEASA-CE | 1628 | 1628 |
-| CEASA-RJ | 68997 | 68997 |
-| CEASA-BA | 6598 | 6598 |
-| CEASA-DF | 273 | 267 |
-| CEAGESP-SP | 2404 | 2404 |
-| CEASA-ES | 216432 | 216431 |
+- Downloads repetidos do mesmo historico podem gerar duplicacoes no SQLite
+  enquanto a chave unica ainda depender da coleta fisica.
+- CEASA-Campinas e CEASA-RJ podem apresentar timeouts.
+- CEASA-BA e CEAGESP-SP possuem historico limitado no fluxo atual.
+- PDFs da CEASA-PR podem chegar ausentes ou malformados; o fallback com
+  `pdftotext` reduz perda, mas nao corrige PDF inexistente.
 
-Alertas principais:
+## Comandos locais uteis
 
-- `3` ocorrencias de PDF invalido: `Invalid Elementary Object`.
-- `3` ocorrencias de `Stream has ended unexpectedly`.
-- `1` ocorrencia de layout antigo da CEASA Campinas sem suporte confiavel.
+Reprocessar raws ativos sem baixar novamente:
 
-## Sinal de possivel reinicio do banco
+```bash
+docker compose run --rm salvar
+```
 
-O relatorio `coleta_20260610_151435_605438.md` foi um processamento de raws
-ativos sem acesso HTTP e registrou `780894` registros novos para `781066`
-cotacoes processadas. No banco atual, todos os registros de `coletas` tem
-`processado_em` dentro da janela dessa execucao.
+Forcar reprocessamento completo dos raws ativos:
 
-Isso indica que o SQLite local provavelmente estava vazio, ausente ou foi
-recriado antes desse processamento. A proxima analise deve comparar esse estado
-com o pacote que sera baixado do workflow para descobrir se o asset publicado
-perdeu o banco anterior ou se o reset aconteceu antes da compactacao.
+```bash
+docker compose run --rm app --process-raw --force-reprocess
+```
+
+Inspecionar o banco publicado:
+
+```bash
+docker compose run --rm --entrypoint python app scripts/cotacoes.py descompactar-banco --arquivo cotacoes.sqlite.xz
+```
+
+## Historico antigo
+
+Snapshots antigos de diagnostico devem ser tratados como evidencia historica,
+nao como estado atual do crawler. Para decisoes operacionais, use sempre o
+ultimo workflow, o ultimo relatorio e os artefatos atuais da release ou do
+OneDrive.

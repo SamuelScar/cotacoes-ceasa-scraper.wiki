@@ -28,7 +28,9 @@ Esse arquivo e menor e serve para consumo dos dados sem carregar todos os raws.
 
 ## Compatibilidade
 
-Os novos artefatos usam `.xz`, mas o fluxo ainda consegue restaurar `.tar.gz` legado na primeira rodada apos a migracao.
+Os novos artefatos usam `.xz`. O script ainda consegue restaurar `.tar.gz`
+legado, mas nao cria novos pacotes gzip. Compactacoes novas de `data/` devem
+usar `.tar.xz` e compactacoes novas do banco devem usar `.sqlite.xz`.
 
 ## Paginas relacionadas
 

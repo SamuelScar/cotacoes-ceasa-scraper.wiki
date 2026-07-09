@@ -1,90 +1,91 @@
 # Pendencias e Roadmap
 
+Este backlog concentra os itens que ainda precisam virar issues no GitHub.
+
 ## Resumo rapido
 
 | Pendencia | Resumo |
 | --- | --- |
-| [Enviar relatorio automatico uma vez ao dia](#enviar-relatorio-automatico-uma-vez-ao-dia) | Reduzir os e-mails do workflow para apenas um relatorio diario consolidado. |
-| [Criterios de qualidade da rodada](#criterios-de-qualidade-da-rodada) | Definir quando uma rodada com falha parcial deve ser marcada como invalida. |
-| [Dificuldades nas coletas recentes](#dificuldades-nas-coletas-recentes) | Investigar fontes com timeouts, historico parcial e falhas de parser/persistencia. |
+| [Configurar envio diario de relatorio por email](#configurar-envio-diario-de-relatorio-por-email) | Evitar envio repetido quando o workflow roda mais de uma vez por dia. |
+| [Criterios finais de qualidade da rodada](#criterios-finais-de-qualidade-da-rodada) | Transformar os sinais ja registrados pelo workflow em uma regra objetiva de aceite. |
+| [Definir resposta para fontes instaveis](#definir-resposta-para-fontes-instaveis) | Decidir quando timeouts recorrentes exigem retries, backoff ou coleta separada. |
 | [Desempenho do processamento de raws](#desempenho-do-processamento-de-raws) | Medir e reduzir o custo do processamento, principalmente na extracao de PDFs e nas fontes mais lentas. |
 | [Avaliar otimizacao dos PDFs brutos](#avaliar-otimizacao-dos-pdfs-brutos) | Testar melhor a reducao de tamanho com qpdf antes de usar no backup oficial. |
+| [Avaliar pipeline produtor-consumidor por raw](#avaliar-pipeline-produtor-consumidor-por-raw) | Considerar uma fila real entre download e persistencia se o processamento virar gargalo. |
+| [Retomar Supabase no futuro](#retomar-supabase-no-futuro) | Pausar a sincronizacao enquanto o tamanho do banco excede a capacidade esperada do Supabase. |
 | [Aprimorar sincronizacao incremental com Supabase](#aprimorar-sincronizacao-incremental-com-supabase) | Atualizar no Supabase registros antigos que foram corrigidos no banco local. |
-| [Migrar documentacao extensa para GitHub Wiki](#migrar-documentacao-extensa-para-github-wiki) | Reorganizar guias longos na Wiki quando o repositorio puder ficar publico. |
+| [Duplicacao de registros e inchaco do SQLite](#duplicacao-de-registros-e-inchaco-do-sqlite) | Resolver bug que insere cotações duplicadas e causa inchaço do banco devido a chaves dinâmicas. |
 
-## Enviar relatorio automatico uma vez ao dia
+## Configurar envio diario de relatorio por email
 
-O crawler por workflow pode executar a coleta mais de uma vez ao dia. O envio de
-e-mail deve ser ajustado para nao mandar um relatorio a cada rodada.
+O envio por e-mail ja foi parcialmente implementado no workflow por meio da
+action `.github/actions/send-report-email`, usando secrets SMTP e a variavel
+`COTACOES_SEND_REPORT_EMAIL`.
 
-Comportamento esperado:
+O workflow roda quatro vezes por dia (`03:00`, `09:00`, `15:00` e `21:00` UTC).
+A pendencia principal e evitar um e-mail por rodada quando o objetivo for
+receber apenas um resumo diario.
 
-1. Manter as coletas agendadas ao longo do dia.
-2. Publicar `cotacoes.sqlite.xz` normalmente a cada execucao.
-3. Enviar e-mail com relatorio somente uma vez por dia.
-4. Evitar e-mails duplicados quando houver execucao manual ou mais de uma janela
-   automatica no mesmo dia.
-5. Registrar no log do workflow quando o envio for pulado por ja ter ocorrido no
-   dia.
+Decisao atual:
 
-Uma forma simples de implementar e criar uma janela diaria especifica para o
-email, ou salvar um marcador diario na propria release para saber se o relatorio
-ja foi enviado.
+- manter o envio opcional e desativavel por configuracao;
+- nao bloquear a coleta por falta de provedor SMTP;
+- escolher se o envio diario sera controlado por uma janela fixa ou por um
+  marcador salvo na release;
+- retomar a pesquisa de servidor SMTP gratuito/confiavel somente depois de
+  definir essa regra diaria.
 
-## Criterios de qualidade da rodada
+## Criterios finais de qualidade da rodada
 
-O workflow ja tenta salvar o que foi processado mesmo quando uma etapa posterior
-falha: o pacote completo vai para o OneDrive, o banco compactado vai para a release
-e a validacao final falha somente depois das tentativas de salvamento.
-
-Ainda falta definir criterios de qualidade para decidir quando uma rodada com
-falha parcial deve ser considerada invalida para consumo.
+Foram implementadas melhorias importantes: o workflow registra download
+concluido, parcial ou falho por fonte, separa o status da persistencia, contabiliza
+falhas parciais e tenta salvar os artefatos antes da validacao final. Ainda falta
+transformar esses sinais em uma regra objetiva de aceite do pacote publicado.
 
 Comportamento esperado:
 
-1. detectar no relatorio ou na saida quando houve falha de fonte;
-2. diferenciar falha parcial aproveitavel de falha que invalida a rodada;
-3. registrar no log do workflow se a rodada e valida, parcial ou invalida;
-4. enviar essa classificacao no relatorio.
+1. definir limites minimos por fonte, volume ou perda aceitavel;
+2. classificar a rodada como valida, parcial aproveitavel ou invalida no
+   relatorio final;
+3. deixar claro quando o pacote publicado nao deve substituir uma rodada boa;
+4. manter os artefatos salvos para depuracao mesmo quando a rodada for invalida.
 
-## Dificuldades nas coletas recentes
+## Definir resposta para fontes instaveis
 
-A analise dos relatorios em `data/relatorios/` ate `2026-06-28` mostrou que o
-workflow esta estavel, mas ainda conclui com avisos recorrentes. Nao ha
-indicacao de bloqueio explicito por `403`, `429`, `HttpSourceBlocked`,
-`Forbidden` ou `Too Many Requests`; os problemas observados parecem estar mais
-ligados a timeout, fonte instavel, limite de busca historica e parser.
+A analise dos relatorios recentes nao indicou bloqueio explicito por `403`,
+`429`, `HttpSourceBlocked`, `Forbidden` ou `Too Many Requests`. Os problemas
+observados ficaram mais associados a timeout, fonte instavel, limite de busca
+historica e PDFs ausentes/malformados.
 
 Pontos a investigar com mais cuidado:
 
-1. CEASA-PR baixa e processa muitos raws, mas a persistencia pode falhar com
-   `ValueError: Cotacao sem data`. No relatorio
-   `download_e_persistencia_20260628_190209_398039.md`, a fonte processou
-   `251` de `254` raws e extraiu `54.225` cotacoes, mas a persistencia da fonte
-   falhou.
-2. CEASA-PR tambem tem PDFs invalidos ou ausentes recorrentes, principalmente
-   `Invalid Elementary Object`, `Stream has ended unexpectedly` e PDFs nao
-   encontrados para algumas datas de Maringa, Londrina e Foz do Iguacu.
+1. A persistencia da CEASA-PR por `Cotacao sem data` foi tratada nos ajustes
+   pos-analise locais da entrega final; agora o ponto restante
+   e acompanhar se novas rodadas confirmam a estabilidade da correcao.
+2. CEASA-PR ainda pode ter PDFs ausentes em algumas datas. PDFs malformados
+   passaram a ter fallback com `pdftotext`, mas vale acompanhar se novas rodadas
+   ainda registram falhas reais de extracao.
 3. CEASA-Campinas e CEASA-RJ aparecem com timeouts frequentes e, quando o
    download falha, a persistencia fica como `persistencia ignorada porque o
    download falhou`.
 4. CEASA-GO e CEASA-CE tambem apresentam timeouts, mas com frequencia menor que
    Campinas e RJ nas coletas recentes.
-5. CEASA-BA e CEAGESP-SP frequentemente nao encontram todas as datas pedidas na
-   janela historica (`51 datas de cotacao apos 204 tentativas`), mas ainda
-   aproveitam os arquivos baixados antes da falha.
+5. CEASA-BA e CEAGESP-SP foram tratadas como fontes de historico limitado;
+   agora a pendencia e acompanhar se os limites reduzem avisos sem perder dado
+   relevante.
 6. A publicacao do pacote deve considerar essas falhas parciais para evitar
    substituir um pacote bom por uma rodada com perda relevante de fontes.
 
 Acoes futuras:
 
-- corrigir primeiro a persistencia da CEASA-PR, porque ela concentra o maior
-  volume potencial perdido;
+- acompanhar as proximas rodadas para confirmar que a CEASA-PR nao volta a
+  falhar por `Cotacao sem data`;
 - separar falha de download, falha de parser e falha de persistencia no resumo
   para deixar o impacto por fonte mais claro;
-- avaliar retries/backoff ou coleta separada para CEASA-Campinas e CEASA-RJ;
-- avaliar uma politica especifica para fontes com historico parcial, como BA e
-  CEAGESP-SP;
+- manter CEASA-Campinas e CEASA-RJ sob observacao; retries/backoff ou coleta
+  separada ficam como alternativa futura se os timeouts continuarem relevantes;
+- acompanhar fontes com historico limitado, como BA e CEAGESP-SP, para ajustar
+  os limites se necessario;
 - acompanhar nos proximos relatorios se surgem sinais reais de bloqueio HTTP
   (`403`, `429` ou `Retry-After`).
 
@@ -99,37 +100,30 @@ O relatorio `data/relatorios/persistencia_20260610_204715_856649.md` mostrou:
 - processamento dos raws: `1h30min34s`, aproximadamente `79,5%` do total;
 - persistencia no SQLite: `19min07s`, aproximadamente `16,8%` do total;
 - complemento PROHORT: `3min35s`, aproximadamente `3,1%` do total;
-- CEASA-PR, CEASA-PE e CEASA-ES concentraram aproximadamente `85%` da
-  execucao;
+- CEASA-PR, CEASA-PE e CEASA-ES concentraram aproximadamente `85%` da execucao;
 - a CEASA-PR consumiu aproximadamente `50min12s`, principalmente durante o
   processamento de `618` PDFs.
-
-O estudo confirmou que o principal gargalo esta no processamento dos raws. O
-parser, principalmente a extracao e interpretacao dos PDFs, provavelmente
-representa uma parte relevante desse custo, mas o fluxo deve ser medido por
-etapa antes das otimizacoes.
 
 Medicoes necessarias:
 
 - comparar por rodada `COTACOES_WORKERS`, tempo total do pipeline, janela de
   downloads, tempo acumulado de persistencia, espera na fila e backlog maximo;
-- listagem e leitura dos arquivos;
-- extracao de texto dos PDFs;
-- parser especifico de cada fonte;
-- normalizacao e criacao das cotacoes;
-- persistencia no SQLite.
+- medir listagem e leitura dos arquivos;
+- medir extracao de texto dos PDFs;
+- medir parser especifico de cada fonte;
+- medir normalizacao e criacao das cotacoes;
+- medir persistencia no SQLite.
 
 Melhorias a avaliar:
 
-- acompanhar as novas metricas de tempo por etapa nos relatorios;
-- comparar duracao, volume baixado e `COTACOES_WORKERS` para confirmar o
-  ganho real do paralelismo entre fontes;
+- acompanhar as metricas de tempo por etapa nos relatorios;
+- comparar duracao, volume baixado e `COTACOES_WORKERS` para confirmar o ganho
+  real do paralelismo entre fontes;
 - acompanhar o ganho do salto de raws ja processados sem alteracao;
 - acompanhar o ganho do cache de texto extraido de PDFs;
 - processar raws independentes em paralelo com limite configuravel;
 - reduzir trabalho repetido dentro dos parsers;
-- priorizar a investigacao dos PDFs da CEASA-PR;
-- ampliar a instrumentacao se alguma etapa continuar sem granularidade suficiente.
+- priorizar a investigacao dos PDFs da CEASA-PR.
 
 Qualquer otimizacao deve preservar os resultados atuais dos parsers, a
 proveniencia dos registros e a capacidade de reconstruir o banco a partir dos
@@ -168,6 +162,54 @@ Antes de considerar essa otimizacao como parte do produto, validar pelo menos:
 - comparacao das cotacoes persistidas antes/depois;
 - impacto no tempo total do workflow.
 
+
+## Avaliar pipeline produtor-consumidor por raw
+
+O fluxo atual ja sobrepoe download e persistencia entre fontes quando
+`COTACOES_WORKERS` e maior que `1`: os downloads rodam em paralelo e a
+persistencia sequencial consome os resultados conforme cada fonte termina.
+Ainda assim, o processamento so comeca depois que a fonte conclui o download
+completo ou parcial.
+
+A melhoria futura seria trocar esse modelo por uma fila produtor-consumidor por
+raw: cada arquivo baixado entraria em uma fila, enquanto um consumidor de
+persistencia processaria os raws continuamente sem interromper a raspagem.
+
+No estado atual, os relatorios recentes indicam que o gargalo principal ainda e
+o download. A persistencia acumulada ficou baixa em comparacao com a janela de
+downloads, entao a mudanca nao parece prioritaria para ganho de tempo agora.
+
+Avaliar essa implementacao somente se os relatorios mostrarem:
+
+- aumento relevante do tempo acumulado de persistencia;
+- crescimento do backlog ou da espera na fila;
+- processamento de raws virando gargalo em relacao aos downloads;
+- necessidade operacional de isolar melhor download e persistencia.
+
+Cuidados antes de implementar:
+
+- garantir que arquivos ainda em escrita nao sejam processados;
+- preservar o tratamento de downloads parciais por fonte;
+- manter a persistencia SQLite sem escrita concorrente perigosa;
+- registrar metricas separadas de fila, processamento e salvamento;
+- manter a capacidade de reconstruir o banco a partir dos raws.
+
+## Retomar Supabase no futuro
+
+A integracao com Supabase existe, mas fica fora do escopo operacional por
+enquanto. O banco SQLite ficou grande demais para a capacidade esperada do plano
+avaliado, entao manter a sincronizacao remota ativa agora tende a trazer mais
+custo e instabilidade do que beneficio.
+
+Decisao atual:
+
+- manter o SQLite publicado como artefato principal;
+- nao investir agora em correcoes incrementais do Supabase;
+- retomar essa frente somente se houver plano/infra compatível com o tamanho da
+  base ou necessidade real de API remota;
+- se a frente voltar, reavaliar tambem atualizacao de registros antigos ja
+  enviados, nao apenas insercao de novos registros.
+
 ## Aprimorar sincronizacao incremental com Supabase
 
 Atualmente, a sincronizacao incremental envia registros novos e atualiza as
@@ -178,39 +220,18 @@ Exemplo: se o preco de uma cotacao antiga for corrigido no SQLite local, a
 sincronizacao incremental nao atualiza essa cotacao no Supabase. Atualmente, e
 necessario executar a substituicao completa para enviar a correcao.
 
-A sincronizacao incremental deve identificar e atualizar esses registros
-antigos sem precisar substituir todo o banco remoto.
+A sincronizacao incremental deve identificar e atualizar esses registros antigos
+sem precisar substituir todo o banco remoto.
 
-## Migrar documentacao extensa para GitHub Wiki
+## Duplicacao de registros e inchaco do SQLite
 
-Quando o repositorio puder ficar publico, avaliar a criacao da Wiki do GitHub
-para concentrar a documentacao longa do projeto.
+O banco de dados SQLite cresce indevidamente (~1.03 GB) devido a falhas na constraint de unicidade (`ON CONFLICT (chave_unica) DO NOTHING`).
 
-Objetivo:
+### Detalhes tecnicos:
+1. A `chave_unica` de `cotacoes` baseia-se na `coleta_key`.
+2. A `coleta_key` usa a coluna `arquivo_raw` (que inclui a data/hora do download no nome do arquivo físico).
+3. Downloads repetidos do mesmo arquivo histórico criam novas chaves únicas, inserindo cópias idênticas.
 
-1. Manter no repositorio apenas a documentacao essencial para rodar e manter o
-   codigo.
-2. Mover guias longos, estudos tecnicos, roadmap e detalhes operacionais para a
-   Wiki.
-3. Usar o `README.md` como porta de entrada, com links para as paginas da Wiki.
-
-Conteudos candidatos para a Wiki:
-
-- comandos de operacao detalhados;
-- fluxo de coleta;
-- fontes e limitacoes;
-- modelo de dados;
-- banco `cotacoes.sqlite.xz`;
-- sincronizacao com Supabase;
-- estrategias anti-bloqueio;
-- decisoes tecnicas com contexto;
-- pendencias, roadmap e estudos tecnicos.
-
-Cuidados:
-
-- manter `.env.example` no repositorio, porque acompanha o comportamento real do
-  codigo;
-- manter no repositorio configuracoes, comandos criticos e decisoes que precisam
-  mudar junto com o codigo;
-- evitar que a Wiki vire a unica fonte de informacoes necessarias para executar
-  o projeto localmente.
+### Acoes futuras:
+- Desvincular a `chave_unica` de dados físicos/timestamps de download (usar dados lógicos da cotação: data_cotacao, produto, categoria, preços, etc.).
+- Limpar os registros duplicados existentes no banco SQLite.

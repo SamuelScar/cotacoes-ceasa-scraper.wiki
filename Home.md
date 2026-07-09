@@ -8,6 +8,7 @@ Documentacao do projeto de coleta, processamento, armazenamento e publicacao de 
 - [Ambiente e Configuracao](Ambiente-e-Configuracao)
 - [Fluxo do Crawler](Fluxo-do-Crawler)
 - [Pacotes e Backups](Pacotes-e-Backups)
+- [Publicacao dos Dados](Publicacao-dos-Dados)
 
 ## Dados e fontes
 
@@ -21,7 +22,6 @@ Documentacao do projeto de coleta, processamento, armazenamento e publicacao de 
 - [Diagnostico do Crawler](Diagnostico-do-Crawler)
 - [Pendencias e Roadmap](Pendencias-e-Roadmap)
 - [Decisoes Tecnicas](Decisoes-Tecnicas)
-- [Entrega Final](Entrega-Final)
 
 ## Repositorio
 
