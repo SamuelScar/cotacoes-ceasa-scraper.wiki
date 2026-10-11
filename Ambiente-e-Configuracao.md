@@ -2,136 +2,163 @@
 
 ## Requisitos
 
-- Docker.
+- Docker;
 - Docker Compose.
 
-O container usa Python 3.12 e instala as dependencias declaradas em
-`pyproject.toml`.
-Ele tambem instala `xz` e `pigz`, usados pelo script de pacote executado dentro do container para compactar e descompactar os artefatos de dados em `.xz`.
-Os horarios dos relatorios usam o fuso `America/Sao_Paulo`.
+A imagem usa Python 3.12 e instala as dependencias do `pyproject.toml`. Tambem
+inclui 7-Zip, XZ, ZPAQ, `rclone`, `pigz`, `qpdf` e ferramentas de PDF usadas por
+coleta, auditoria e backups. Os horarios operacionais usam
+`America/Sao_Paulo`.
 
-## Preparacao
+## Preparacao local
 
 ```bash
 cp .env.example .env
 docker compose build
 ```
 
-O Compose monta a raiz do projeto em `/app`. Configuracoes e arquivos gerados
-em `data/` permanecem na maquina.
+O Compose monta o repositorio em `/app`. A pasta `data/` permanece no host e
+nao e versionada. Bancos novos sao inicializados no SQLite v4; um banco antigo
+e detectado como legado e nao e convertido implicitamente.
 
-## Ambiente do crawler
+## Variaveis locais
 
-O crawler atual roda no GitHub Actions pelo workflow
-`.github/workflows/scraper-release.yml`. Ele cria um `.env` temporario no runner,
-restaura o pacote completo pelo OneDrive quando configurado, usa o banco da release `latest-data` como fallback e so executa o servico `tudo` quando algum dado anterior foi restaurado.
+Argumentos da CLI sobrescrevem os valores equivalentes do `.env`.
 
-O GitHub Release publica somente `cotacoes.sqlite.xz`, pronto para consumo. O pacote do OneDrive preserva o backup completo, com raws, cache, relatorios e SQLite.
-
-As variaveis usadas pelo agendamento ficam no environment `Crawler`, em
-**Settings > Environments > Crawler > Environment variables**. O disparo manual
-usa os mesmos valores configurados no environment; o workflow atual nao possui
-campos proprios em **Run workflow**. Secrets SMTP sao opcionais e ficam em
-**Environment secrets**, apenas para envio de relatorio por e-mail.
-
-Para manter uma copia no OneDrive fora do GitHub, configure no environment
-`Crawler`:
-
-| Chave | Tipo | Uso |
+| Variavel | Padrao | Uso |
 | --- | --- | --- |
-| `DATA_ONEDRIVE_BACKUP_ENABLED` | Variable | Use `true` para ativar o backup no OneDrive |
-| `DATA_ONEDRIVE_ASSET_NAME` | Variable | Nome do pacote completo. Padrao: `ceasa-data-full-latest.tar.xz` |
-| `DATA_ONEDRIVE_REMOTE` | Variable | Nome do remote no `rclone`. Padrao: `onedrive` |
-| `DATA_ONEDRIVE_DIR` | Variable | Diretorio base no OneDrive. Padrao: `cotacoes-ceasa` |
-| `RCLONE_CONFIG` | Secret | Conteudo do arquivo `rclone.conf` com acesso ao OneDrive |
+| `COTACOES_SOURCES_FILE` | `config/fontes.json` | Cadastro das fontes |
+| `COTACOES_RAW_DIR` | `data/raw` | Raws HTML, PDF e PROHORT |
+| `COTACOES_PDF_TEXT_CACHE_DIR` | `data/cache/pdf-text` | Cache da extracao de PDFs |
+| `COTACOES_DATABASE_PATH` | `data/cotacoes.sqlite` | Banco SQLite |
+| `COTACOES_HTTP_TIMEOUT_SECONDS` | `30` | Timeout por requisicao |
+| `COTACOES_REQUEST_DELAY_SECONDS` | `2.0` | Intervalo minimo por fonte |
+| `COTACOES_WORKERS` | `1` | Fontes baixadas em paralelo |
+| `COTACOES_REUSE_RAW_BEFORE_REQUEST` | `false` | Reutiliza raw ativo antes da requisicao |
+| `COTACOES_TARGET_DATE` | vazio | Data limite em `DD/MM/YYYY` ou `YYYY-MM-DD` |
+| `COTACOES_QUOTES_BACK` | `0` | Datas anteriores ou `infinito` |
+| `COTACOES_INCREMENTAL_HISTORY` | `true` no exemplo | Continua antes do historico local |
+| `COTACOES_COMPLEMENT_PROHORT` | `false` | Executa PROHORT depois da persistencia |
+| `COTACOES_EXECUTION_RETENTION_DAYS` | `30` | Idade maxima dos dossies concluidos |
+| `COTACOES_EXECUTION_RETENTION_COUNT` | `120` | Quantidade maxima de dossies concluidos |
 
-O workflow instala `rclone` no runner, grava o `RCLONE_CONFIG` temporariamente e
-sincroniza o pacote em `latest/` e `history/` dentro de `DATA_ONEDRIVE_DIR`.
-Se `DATA_ONEDRIVE_BACKUP_ENABLED` estiver ausente, estiver `false` ou o secret
-`RCLONE_CONFIG` nao existir, o workflow nao tenta usar OneDrive e segue pelo
-fluxo com o banco do GitHub Release.
+`COTACOES_SUPABASE_DATABASE_URL` e `COTACOES_SUPABASE_BATCH_SIZE` permanecem
+no exemplo apenas para o codigo legado. Elas nao sao necessarias para o SQLite
+v4 nem para os workflows atuais.
 
-Para gerar o secret `RCLONE_CONFIG`, configure o remote uma vez na sua maquina:
+Exemplos de janela historica no modo sem `--collection-mode`:
+
+```env
+# Somente a publicacao atual
+COTACOES_TARGET_DATE=
+COTACOES_QUOTES_BACK=0
+
+# Data limite e mais 30 datas encontradas
+COTACOES_TARGET_DATE=29/05/2026
+COTACOES_QUOTES_BACK=30
+
+# Todo o historico encontrado
+COTACOES_TARGET_DATE=
+COTACOES_QUOTES_BACK=infinito
+```
+
+`quotes_back` conta datas de cotacao, nao dias corridos. O modo infinito para
+depois de 366 tentativas consecutivas sem encontrar data anterior. Fontes com
+historico limitado aplicam seus proprios limites.
+
+## Modos de coleta
+
+- `--collection-mode current`: forca data vazia, `quotes_back=0` e historico
+  incremental desligado. E o modo da producao.
+- `--collection-mode backfill`: exige janela maior que zero, rejeita data
+  limite manual e inclui somente fontes com `backfill_enabled=true`.
+- sem `--collection-mode`: mantem os controles historicos do `.env`. O codigo
+  chama esse comportamento de legado, mas ele funciona com SQLite v4.
+
+Com `COTACOES_INCREMENTAL_HISTORY=true`, uma busca historica comeca antes do raw
+ativo mais antigo; se ele nao existir, usa a data mais antiga do banco. Uma data
+limite manual tem prioridade. Com `quotes_back=0`, o incremental fica inativo.
+
+`COTACOES_REUSE_RAW_BEFORE_REQUEST=true` procura apenas em
+`data/raw/<fonte>/`; nao consulta `old/` nem ZIPs.
+
+## Environment `Crawler`
+
+Os workflows leem variables e secrets em **Settings > Environments > Crawler**.
+O disparo manual usa a mesma configuracao. `bypass_publication_gate` e um input
+do `workflow_dispatch`, nao uma variavel persistente.
+
+| Variable | Padrao | Uso |
+| --- | --- | --- |
+| `DATA_MIGRATION_LOCKED` | `false` | Bloqueia coleta, consolidacao e auditoria |
+| `DATA_RELEASE_TAG` | `latest-data` | Tag fixa do SQLite publico |
+| `DATA_ASSET_NAME` | `cotacoes.sqlite.xz` | Asset da release; deve terminar em `.xz` |
+| `DATA_ONEDRIVE_BACKUP_ENABLED` | `false` | Habilita continuidade completa no OneDrive |
+| `DATA_ONEDRIVE_REMOTE` | `onedrive` | Nome do remote `rclone` |
+| `DATA_ONEDRIVE_DIR` | `cotacoes-ceasa` | Raiz remota gerenciada |
+| `DATA_ONEDRIVE_STAGING_RETENTION_DAYS` | `2` | Retencao de staging consolidado |
+| `DATA_ONEDRIVE_DAILY_RETENTION_DAYS` | `7` | Retencao dos TAR.XZ diarios |
+| `DATA_ONEDRIVE_DEEP_RETENTION_DAYS` | `30` | Retencao dos ZPAQ profundos |
+| `DATA_ONEDRIVE_AUDIT_RETENTION_DAYS` | `365` | Retencao de manifestos |
+| `COTACOES_WORKERS` | `1` | Fontes paralelas na coleta |
+| `COTACOES_REQUEST_DELAY_SECONDS` | `7.0` | Delay usado no runner |
+| `COTACOES_COMPLEMENT_PROHORT` | `false` | Complemento automatico |
+| `COTACOES_SEND_REPORT_EMAIL` | `true` | Solicita envio quando SMTP existe |
+| `COTACOES_EXECUTION_RETENTION_DAYS` | `30` | Retencao local por idade |
+| `COTACOES_EXECUTION_RETENTION_COUNT` | `120` | Retencao local por quantidade |
+
+O workflow ainda prepara `COTACOES_TARGET_DATE`, `COTACOES_QUOTES_BACK` e
+`COTACOES_INCREMENTAL_HISTORY`, mas `current` substitui esses valores durante a
+coleta automatica.
+
+## Secrets
+
+| Secret | Obrigatorio quando | Uso |
+| --- | --- | --- |
+| `RCLONE_CONFIG` | OneDrive ou auditoria semanal | Conteudo completo do `rclone.conf` |
+| `SMTP_HOST` | Envio de e-mail | Servidor SMTP |
+| `SMTP_PORT` | Envio de e-mail | Porta SMTP |
+| `SMTP_USER` | Envio autenticado | Usuario SMTP |
+| `SMTP_PASSWORD` | Envio autenticado | Senha SMTP |
+| `REPORT_EMAIL_FROM` | Envio de e-mail | Remetente |
+| `REPORT_EMAIL_TO` | Envio de e-mail | Destinatario |
+
+Para gerar o `RCLONE_CONFIG`:
 
 ```bash
 rclone config
 rclone config file
 ```
 
-O remote precisa ter o mesmo nome de `DATA_ONEDRIVE_REMOTE`, por padrao
-`onedrive`. Depois copie o conteudo do arquivo `rclone.conf` indicado pelo
-comando e salve em **Environment secrets > RCLONE_CONFIG**.
+O remote precisa ter o nome indicado em `DATA_ONEDRIVE_REMOTE`. O workflow
+grava o secret em diretorio temporario, fora do Git e do contexto persistente.
 
-## Variaveis locais
+## Diretorios remotos gerenciados
 
-O `.env` define os valores padrao da CLI. Quando existe uma opcao equivalente,
-argumentos passados ao servico `app` sobrescrevem esses valores.
+Dentro de `DATA_ONEDRIVE_DIR`, somente estes caminhos pertencem a automacao:
 
-| Variavel | Uso |
-| --- | --- |
-| `COTACOES_SOURCES_FILE` | Arquivo JSON com as fontes |
-| `COTACOES_RAW_DIR` | Diretorio dos arquivos brutos |
-| `COTACOES_PDF_TEXT_CACHE_DIR` | Diretorio do cache de texto extraido de PDFs |
-| `COTACOES_DATABASE_PATH` | Caminho do SQLite |
-| `COTACOES_SUPABASE_DATABASE_URL` | Connection string PostgreSQL do Supabase |
-| `COTACOES_SUPABASE_BATCH_SIZE` | Quantidade de registros enviada por lote |
-| `COTACOES_HTTP_TIMEOUT_SECONDS` | Timeout de cada requisicao |
-| `COTACOES_REQUEST_DELAY_SECONDS` | Intervalo minimo entre requisicoes |
-| `COTACOES_WORKERS` | Quantidade de fontes baixadas em paralelo |
-| `COTACOES_REUSE_RAW_BEFORE_REQUEST` | Reutiliza raw ativo antes de baixar |
-| `COTACOES_INCREMENTAL_HISTORY` | Continua o historico antes do raw mais antigo |
-| `COTACOES_COMPLEMENT_PROHORT` | Executa o complemento PROHORT depois de salvar |
-| `COTACOES_TARGET_DATE` | Data limite em `DD/MM/YYYY` ou `YYYY-MM-DD` |
-| `COTACOES_QUOTES_BACK` | Quantidade de cotacoes anteriores ou `infinito` |
-
-Exemplos:
-
-```env
-# Ultima cotacao disponivel
-COTACOES_TARGET_DATE=
-COTACOES_QUOTES_BACK=0
-
-# Data limite e mais 30 cotacoes anteriores
-COTACOES_TARGET_DATE=29/05/2026
-COTACOES_QUOTES_BACK=30
-
-# Todo o historico encontrado, da data mais nova para a mais antiga
-COTACOES_TARGET_DATE=
-COTACOES_QUOTES_BACK=infinito
+```text
+backups/staging/
+backups/latest/
+backups/history/daily/
+backups/history/deep/
+backups/audit/
 ```
 
-`COTACOES_QUOTES_BACK` conta datas de cotacao encontradas, nao dias corridos.
-No modo `infinito`, a busca termina depois de 366 tentativas consecutivas sem
-encontrar uma data mais antiga.
-No fluxo de todas as fontes, a janela e zerada para fontes sem historico. Em
-uma execucao isolada, informar `--quotes-back` para essas fontes gera erro.
+Se OneDrive estiver desabilitado ou sem secret no workflow de coleta, o crawler
+usa o SQLite da GitHub Release como fallback. A consolidacao diaria, por outro
+lado, e pulada quando OneDrive esta desabilitado.
 
-Com `COTACOES_INCREMENTAL_HISTORY=true` e uma janela historica maior que zero,
-a busca comeca antes da data mais antiga representada nos raws ativos da fonte.
-Se nao houver raw historico, a busca comeca pela cotacao mais recente. Uma
-`COTACOES_TARGET_DATE` informada manualmente tem prioridade sobre o modo
-incremental. Com `COTACOES_QUOTES_BACK=0`, o modo incremental fica inativo para
-que a publicacao atual continue sendo atualizada normalmente.
+## Agendamentos
 
-Com `COTACOES_REUSE_RAW_BEFORE_REQUEST=true`, o coletor procura o arquivo
-correspondente diretamente em `data/raw/<fonte>/`. A busca nao usa `old/` nem
-arquivos compactados.
+| Workflow | Agenda UTC | Finalidade |
+| --- | --- | --- |
+| `scraper-release.yml` | `03:17`, `09:17`, `15:17`, `21:17` diariamente | Coleta, staging/latest e release |
+| `consolidar-backups-diarios.yml` | `01:30` diariamente | Daily/deep e retencao |
+| `auditoria-semanal.yml` | domingo `06:47` | Auditoria integral do pacote completo |
 
-`COTACOES_PDF_TEXT_CACHE_DIR` define onde ficam os textos extraidos de PDFs. O
-padrao e `data/cache/pdf-text/`; apagar esse diretorio nao remove raws nem
-registros do SQLite, apenas força nova extracao de texto dos PDFs.
+## Logs locais
 
-Com `COTACOES_COMPLEMENT_PROHORT=true`, todo fluxo que salva no SQLite executa
-o complemento PROHORT uma vez ao final. A URL versionada fica em
-`config/prohort.json`, nao no `.env`.
-No workflow do GitHub Actions, defina essa variavel no Environment `Crawler`
-para habilitar o complemento na execucao automatica.
-
-O `.env` e local e nao deve ser versionado. Atualize `.env.example` quando uma
-nova configuracao obrigatoria for adicionada.
-
-Sem `--source`, a CLI executa todas as fontes presentes em
-`COTACOES_SOURCES_FILE`. Para executar somente uma fonte, informe-a diretamente
-na chamada, por exemplo: `--source ceasa-pe`.
-Nos comandos `baixar` e `tudo`, `COTACOES_WORKERS` controla quantas fontes
-baixam em paralelo. O valor `1` preserva a execucao sequencial.
+Os dossies ficam em `data/logs/execucao/`. A retencao remove somente diretorios
+sem `_INCOMPLETA`, com `execucao.json` valido e `retention_safe=true`. Valores
+de retencao invalidos interrompem a limpeza sem remover arquivos.

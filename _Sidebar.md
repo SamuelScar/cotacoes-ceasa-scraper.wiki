@@ -14,7 +14,7 @@
 
 - [Fontes e Limitacoes](Fontes-e-Limitacoes)
 - [Modelo de Dados](Modelo-de-Dados)
-- [Supabase](Supabase)
+- [Supabase - legado](Supabase)
 
 ## Manutencao
 
@@ -22,3 +22,4 @@
 - [Diagnostico do Crawler](Diagnostico-do-Crawler)
 - [Pendencias e Roadmap](Pendencias-e-Roadmap)
 - [Decisoes Tecnicas](Decisoes-Tecnicas)
+- [Componentes Legados](Componentes-Legados)
